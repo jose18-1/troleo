@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Hacker Anónimo — Reproducción automática</title>
+<style>
+  html,body{height:100%;margin:0;background:#000;color:#fff;font-family:system-ui,Arial;overflow:hidden}
+  .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  video, .svg-fallback{width:100vw;height:100vh;object-fit:cover;display:block}
+  /* capa que intercepta interacciones dentro de la página */
+  .blocker{
+    position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.0001); /* casi transparente */
+    pointer-events:auto;
+  }
+  .blocker.hidden{display:none}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <video id="hackerVideo" autoplay muted loop playsinline></video>
+
+    <svg class="svg-fallback" id="svgFallback" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="1200" height="800" fill="#071426"/>
+      <g transform="translate(600,380)" fill="#00ff9f" font-family="monospace" font-size="18">
+        <text x="-360" y="-200">> sudo access --grant --anonymous</text>
+        <text x="-360" y="-172">> ssh -i /dev/null root@127.0.0.1</text>
+        <text x="-360" y="-144">> echo "breach detected" &gt; /dev/log</text>
+        <text x="-360" y="-116">> connection: established</text>
+        <text x="-360" y="-88">> encrypting payload... 0%</text>
+      </g>
+      <g transform="translate(600,520)">
+        <circle r="80" fill="#071426" stroke="#00ff9f" stroke-width="4"/>
+        <text x="0" y="8" text-anchor="middle" font-family="Georgia, serif" font-size="48" fill="#00ff9f">?</text>
+      </g>
+    </svg>
+  </div>
+
+  <!-- Capa que intercepta eventos dentro de la página -->
+  <div id="blocker" class="blocker hidden" aria-hidden="true"></div>
+
+<script>
+/*
+  Comportamiento:
+  - Reproducción automática 4s después de cargar (texto definido en PRESET_TEXT).
+  - Capa .blocker intercepta interacciones dentro de la página mientras se reproduce.
+  - No se muestran mensajes ni avisos visibles.
+  - El usuario puede detener la reproducción y desbloquear con la tecla Escape.
+  - No se impide cerrar la pestaña ni navegar fuera del sitio (no se usa beforeunload).
+*/
+
+const PRESET_TEXT = `Atención. Acceso anónimo establecido.
+Se ha detectado actividad inusual en los registros. Mantenga la calma.
+Este es un mensaje simulado con fines demostrativos. No se realizan cambios reales.
+Fin del informe anónimo.`;
+
+const videoEl = document.getElementById('hackerVideo');
+const svgEl = document.getElementById('svgFallback');
+const blocker = document.getElementById('blocker');
+
+let voices = [];
+let currentUtterance = null;
+let autoplayTimer = null;
+let attemptedAutoplay = false;
+
+// cargar voces
+function loadVoices(){
+  voices = speechSynthesis.getVoices() || [];
+}
+if (speechSynthesis.onvoiceschanged !== undefined) speechSynthesis.onvoiceschanged = loadVoices;
+loadVoices();
+
+// fallback visual
+function ensureFallback(){
+  if(!videoEl.src){
+    videoEl.style.display = 'none';
+    svgEl.style.display = 'block';
+  } else {
+    svgEl.style.display = 'none';
+    videoEl.style.display = 'block';
+  }
+}
+ensureFallback();
+
+// mostrar/ocultar capa que intercepta eventos
+function enableBlocker(){
+  blocker.classList.remove('hidden');
+  // capturar y bloquear eventos de interacción dentro de la página
+  window.addEventListener('pointerdown', consumeEvent, true);
+  window.addEventListener('touchstart', consumeEvent, true);
+  window.addEventListener('click', consumeEvent, true);
+  window.addEventListener('keydown', keyInterceptor, true);
+}
+function disableBlocker(){
+  blocker.classList.add('hidden');
+  window.removeEventListener('pointerdown', consumeEvent, true);
+  window.removeEventListener('touchstart', consumeEvent, true);
+  window.removeEventListener('click', consumeEvent, true);
+  window.removeEventListener('keydown', keyInterceptor, true);
+}
+function consumeEvent(e){
+  // permitir Escape key (handled separately)
+  e.stopPropagation();
+  e.preventDefault();
+}
+function keyInterceptor(e){
+  if(e.key === 'Escape'){
+    stopPlayback(true);
+    return;
+  }
+  e.stopPropagation();
+  e.preventDefault();
+}
+
+// reproducir voz anonimizada
+function playVoice(){
+  if(!PRESET_TEXT) return;
+  if(speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+
+  const u = new SpeechSynthesisUtterance(PRESET_TEXT);
+
+  if(voices.length){
+    const v = voices[Math.floor(Math.random()*voices.length)];
+    u.voice = v;
+  }
+
+  u.pitch = +(0.6 + Math.random()*1.2).toFixed(2);
+  u.rate  = +(0.75 + Math.random()*0.7).toFixed(2);
+
+  u.onstart = () => {
+    // activar la capa que intercepta interacciones
+    enableBlocker();
+  };
+
+  u.onend = () => {
+    // quitar la capa al terminar
+    disableBlocker();
+    currentUtterance = null;
+  };
+
+  u.onerror = () => {
+    disableBlocker();
+    currentUtterance = null;
+  };
+
+  currentUtterance = u;
+  try {
+    speechSynthesis.speak(u);
+  } catch(e){
+    // autoplay bloqueado: marcar intento y activar capa para esperar interacción
+    attemptedAutoplay = true;
+    enableBlocker();
+  }
+}
+
+// detener reproducción y desbloquear
+function stopPlayback(userInitiated = false){
+  if(speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+  currentUtterance = null;
+  disableBlocker();
+}
+
+// reintentar reproducción tras interacción si autoplay fue bloqueado
+function userInteractionHandler(){
+  if(attemptedAutoplay && !(speechSynthesis.speaking || speechSynthesis.pending)){
+    playVoice();
+    window.removeEventListener('pointerdown', userInteractionHandler);
+    window.removeEventListener('keydown', userInteractionHandler);
+  }
+}
+
+// reintentar cuando la pestaña vuelve a estar visible
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible'){
+    if(attemptedAutoplay && !(speechSynthesis.speaking || speechSynthesis.pending)){
+      setTimeout(() => { playVoice(); }, 300);
+    }
+  }
+});
+
+// iniciar autoplay tras 4 segundos
+window.addEventListener('load', () => {
+  loadVoices();
+  ensureFallback();
+  autoplayTimer = setTimeout(() => {
+    attemptedAutoplay = true;
+    playVoice();
+  }, 4000);
+
+  // si autoplay fue bloqueado, reintentar cuando el usuario interactúe
+  window.addEventListener('pointerdown', userInteractionHandler);
+  window.addEventListener('keydown', userInteractionHandler);
+});
+
+// permitir detener con Escape
+window.addEventListener('keydown', (e) => {
+  if(e.key === 'Escape'){
+    stopPlayback(true);
+  }
+});
+
+// asegurar que audio se detenga si la página se oculta permanentemente
+window.addEventListener('pagehide', () => {
+  if(speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+});
+</script>
+</body>
+</html>
